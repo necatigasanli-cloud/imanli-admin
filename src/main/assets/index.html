@@ -192,7 +192,7 @@ function setNet(on){ $("dot").className="dot"+(on?" on":""); $("mode").textConte
 
 /* ===== Alətlər ===== */
 const Tools={
-  items:[], edit:null, busy:false,
+  items:[], edit:null, fresh:false, busy:false,
   async load(){ try{ const r=await fetch(FB.db+"/tools.json"); if(!r.ok) throw 0; const o=(await r.json())||{}; this.items=Object.keys(o).map(id=>Object.assign({id},o[id])).sort((a,b)=>(a.order||0)-(b.order||0)||(b.t||0)-(a.t||0)); }catch(e){} render(); },
   async put(id,obj){ const t=await Auth.token(); const url=FB.db+"/tools"+(id?"/"+encodeURIComponent(id):"")+".json?auth="+encodeURIComponent(t);
     const r=await fetch(url,{method:id?"PUT":"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(obj)}); if(!r.ok) throw new Error(r.status); },
@@ -202,6 +202,7 @@ function ytId(u){ u=String(u||"").trim(); let m=u.match(/(?:youtu\.be\/|v=|embed
 const WORKER="https://imanli.necatigasanli.workers.dev";
 function grab(){ const e=Tools.edit; if(!e) return; const g=id=>{ const x=$(id); return x?x.value:null; };
   const v={emoji:g("t_emoji"),title:g("t_title"),desc:g("t_desc"),user:g("t_user")}; Object.keys(v).forEach(k=>{ if(v[k]!==null) e[k]=v[k]; });
+  const L=["ru","en","tr"]; if(L.some(l=>$("i_"+l+"_t")||$("i_"+l+"_d"))){ e.i18n=e.i18n||{}; L.forEach(l=>{ const t=g("i_"+l+"_t"), d=g("i_"+l+"_d"); e.i18n[l]=Object.assign({},e.i18n[l],{title:t!==null?t:((e.i18n[l]||{}).title||""),desc:d!==null?d:((e.i18n[l]||{}).desc||"")}); }); }
   const u=g("t_url"); if(u!==null){ if(isLinkEdit()) e.url=u; else e.vidRaw=u; } }
 function isLinkEdit(){ const e=Tools.edit; return !!e&&(e.kind==="link"||(!!e.url&&!e.vid)); }
 function pickImage(w,h,cb){
@@ -212,11 +213,26 @@ function pickImage(w,h,cb){
   inp.click();
 }
 function resizeData(d,w,h,cb){ const img=new Image(); img.onload=()=>{ const c=document.createElement("canvas"); c.width=w; c.height=h; const x=c.getContext("2d"); const k=Math.max(w/img.width,h/img.height); x.drawImage(img,(w-img.width*k)/2,(h-img.height*k)/2,img.width*k,img.height*k); cb(c.toDataURL("image/jpeg",0.82)); }; img.onerror=()=>cb(null); img.src=d; }
+function profileInfo(U){
+  const h=U.hostname.replace(/^www\.|^m\./,""), seg=U.pathname.split("/").filter(Boolean); let prov="", hd="";
+  if(h.includes("tiktok.com")){ prov="tiktok"; hd=(seg[0]||"").replace(/^@/,""); }
+  else if(h.includes("instagram.com")){ prov="instagram"; hd=seg[0]||""; }
+  else if(h.includes("youtube.com")){ prov="youtube"; hd=(seg[0]||"").startsWith("@")?seg[0].slice(1):(seg[0]==="c"||seg[0]==="user")?(seg[1]||""):""; }
+  else if(h==="t.me"||h.includes("telegram")){ prov="telegram"; hd=seg[0]||""; }
+  else if(h.includes("facebook.com")||h==="fb.com"){ prov="facebook"; hd=seg[0]||""; }
+  else if(h==="x.com"||h.includes("twitter.com")){ prov="twitter"; hd=seg[0]||""; }
+  const user=hd?"@"+hd:"";
+  const src=prov&&hd?"https://unavatar.io/"+prov+"/"+encodeURIComponent(hd)+"?fallback=false":"https://unavatar.io/"+h;
+  return {user,src};
+}
+function loadImg(u){ return new Promise(res=>{ const im=new Image(); im.crossOrigin="anonymous"; const t=setTimeout(()=>res(null),9000);
+  im.onload=()=>{ clearTimeout(t); try{ const c=document.createElement("canvas"); c.width=200; c.height=200; const x=c.getContext("2d"); const k=Math.max(200/im.width,200/im.height); x.drawImage(im,(200-im.width*k)/2,(200-im.height*k)/2,im.width*k,im.height*k); res(c.toDataURL("image/jpeg",0.85)); }catch(e){ res(null); } };
+  im.onerror=()=>{ clearTimeout(t); res(null); }; im.src=u; }); }
 function toolsHtml(){
   const e=Tools.edit, isL=isLinkEdit();
   const form=e?`<div class="card"><div class="nm">${e.id?"Redaktə et":(isL?"Yeni TikTok / səhifə":"Yeni video")}</div>
    ${isL?`<div class="fld" style="margin-top:12px"><input id="t_url" placeholder="Profil linki (məs. https://www.tiktok.com/@imanmedia)" value="${esc(e.url||"")}"></div>
-   <button class="btn gold" style="width:100%;margin-bottom:12px" data-tauto="1">Avtomatik doldur</button><div class="row" id="t_auto" style="margin:-4px 0 10px"></div>
+   <button class="btn gold" style="width:100%;margin-bottom:12px" data-tauto="1">Avtomatik doldur</button><div class="row" id="t_auto" style="margin:-4px 0 10px">${esc(e._auto||"")}</div>
    <div class="fld"><input id="t_title" placeholder="Hesabın adı (məs. İman Media)" value="${esc(e.title||"")}" maxlength="120"></div>
    <div class="fld"><input id="t_user" placeholder="@istifadəçi adı" value="${esc(e.user||"")}" maxlength="60"></div>
    <div class="fld"><input id="t_desc" placeholder="Qısa izah" value="${esc(e.desc||"")}" maxlength="300"></div>
@@ -228,6 +244,9 @@ function toolsHtml(){
    <div style="margin:8px 0 12px"><div class="row" style="margin:0 0 8px">Üz qabığı şəkli ${e.cover?"(yüklənib)":"(boşdursa YouTube şəkli olur)"}</div>
    ${e.cover?`<img src="${esc(e.cover)}" style="width:100%;border-radius:12px;border:1px solid var(--gold);margin-bottom:8px">`:(ytId(e.vidRaw!=null?e.vidRaw:(e.vid||""))?`<img src="https://img.youtube.com/vi/${esc(ytId(e.vidRaw!=null?e.vidRaw:e.vid))}/hqdefault.jpg" style="width:100%;border-radius:12px;opacity:.7;margin-bottom:8px">`:"")}
    <div class="acts" style="margin-top:0"><button class="btn ghost" data-tpick="cover">Şəkil seç / dəyiş</button>${e.cover?`<button class="btn red" data-tclr="cover">Şəkli sil</button>`:""}</div></div>`}
+   <button class="btn ghost" style="width:100%;margin:6px 0" data-ti18n="1">🌐 Digər dillər (RU / EN / TR) ${e._open?"▲":"▼"}</button>
+   ${e._open?`<div style="margin-bottom:10px"><button class="btn gold" style="width:100%;margin-bottom:10px" data-ttr="1">Avtomatik tərcümə et</button><div class="row" id="t_trs" style="margin:-4px 0 8px">${esc(e._tr||"")}</div>
+   ${[["ru","Rusca"],["en","İngiliscə"],["tr","Türkcə"]].map(([l,n])=>`<div class="row" style="margin:6px 0 4px"><b>${n}</b></div><div class="fld"><input id="i_${l}_t" placeholder="Başlıq (${n})" value="${esc(((e.i18n||{})[l]||{}).title||"")}" maxlength="120"></div><div class="fld"><input id="i_${l}_d" placeholder="Qısa izah (${n})" value="${esc(((e.i18n||{})[l]||{}).desc||"")}" maxlength="300"></div>`).join("")}</div>`:""}
    <div class="err" id="t_err"></div>
    <div class="acts"><button class="btn gold" data-tsave="1">Yadda saxla</button><button class="btn ghost" data-tcancel="1">Ləğv et</button></div></div>`
    :`<button class="btn gold" style="width:100%;margin-bottom:8px" data-tnew="1">+ Yeni video əlavə et</button><button class="btn ghost" style="width:100%;margin-bottom:12px" data-tnewl="1">+ TikTok / səhifə əlavə et</button>`;
@@ -243,7 +262,7 @@ const HOW={meet:"Görüşdə",post:"Poçtla",any:"Fərq etmir"};
 const BELL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v12H4z"/><path d="M4 7l8 6 8-6"/></svg>';
 
 function render(){
-  if(tab==="tools"){ const a=document.activeElement; if(a&&a.closest&&a.closest("#list")&&/INPUT|TEXTAREA/.test(a.tagName)) return; }
+  if(tab==="tools"){ const a=document.activeElement; if(a&&a.closest&&a.closest("#list")&&/INPUT|TEXTAREA/.test(a.tagName)) return; if(Tools.edit&&$("t_title")&&!Tools.fresh) grab(); Tools.fresh=false; }
   const counts={}; TABS.forEach(([k])=>counts[k]=k==="tools"?Tools.items.length:Data.items.filter(x=>x.status===k).length);
   $("tabs").innerHTML=TABS.map(([k,t])=>`<button class="tab" data-tab="${k}" aria-pressed="${tab===k}">${t}<i>${counts[k]}</i></button>`).join("");
   const list=Data.items.filter(x=>x.status===tab).sort((a,b)=>b.t-a.t);
@@ -319,15 +338,25 @@ document.addEventListener("click",e=>{
   if(b.dataset.tedit){ Tools.edit=Object.assign({},Tools.items.find(x=>x.id===b.dataset.tedit)); return render(); }
   if(b.dataset.tclr){ grab(); delete Tools.edit.cover; return render(); }
   if(b.dataset.tpick){ grab(); const k=b.dataset.tpick; pickImage(k==="avatar"?200:640,k==="avatar"?200:360,d=>{ if(d){ Tools.edit[k]=d; } render(); }); return; }
-  if(b.dataset.tauto){ grab(); const e=Tools.edit, st=$("t_auto"); const m=String(e.url||"").match(/@([A-Za-z0-9._]{1,40})/); if(!m){ st.textContent="Linkdə @istifadəçi adı tapılmadı"; return; }
-    e.user="@"+m[1]; st.textContent="Axtarılır…"; b.disabled=true;
-    fetch(WORKER+"/tiktok?u="+encodeURIComponent(e.url)).then(r=>r.json()).then(j=>{
-      if(j&&j.name&&!e.title) e.title=j.name; if(j&&j.username) e.user=j.username; if(j&&j.bio&&!e.desc) e.desc=String(j.bio).slice(0,120);
-      const fin=(msg)=>{ render(); const s2=$("t_auto"); if(s2) s2.textContent=msg; };
-      if(j&&j.avatar){ resizeData(j.avatar,200,200,d=>{ if(d) e.avatar=d; fin(j.ok?"Tapıldı ✓ Yoxlayıb yadda saxlayın":"Hissə tapıldı, qalanını əl ilə yazın"); }); }
-      else fin(j&&j.ok?"Ad tapıldı. Şəkli əl ilə seçin":"Avtomatik tapılmadı. Ad və şəkli əl ilə əlavə edin");
-    }).catch(()=>{ render(); const s2=$("t_auto"); if(s2) s2.textContent="Avtomatik alınmadı. Ad və şəkli əl ilə əlavə edin"; });
+  if(b.dataset.ti18n){ grab(); Tools.edit._open=!Tools.edit._open; return render(); }
+  if(b.dataset.ttr){ grab(); const e=Tools.edit, st=$("t_trs"); const srcT=String(e.title||"").trim(), srcD=String(e.desc||"").trim(); if(!srcT&&!srcD){ st.textContent="Əvvəl Azərbaycanca başlıq və izah yazın"; return; }
+    st.textContent="Tərcümə edilir…"; b.disabled=true; e.i18n=e.i18n||{};
+    const tr=async(txt,l)=>{ if(!txt) return ""; const r=await fetch("https://api.mymemory.translated.net/get?q="+encodeURIComponent(txt)+"&langpair=az|"+l); const j=await r.json(); return (j&&j.responseData&&j.responseData.translatedText)||""; };
+    Promise.all(["ru","en","tr"].map(async l=>{ const o={title:isLinkEdit()?srcT:await tr(srcT,l),desc:await tr(srcD,l)}; e.i18n[l]=o; })).then(()=>{ e._tr="Tərcümə olundu. Yoxlayıb düzəldə bilərsiniz"; Tools.fresh=true; render(); }).catch(()=>{ e._tr="Tərcümə alınmadı. Əl ilə yazın"; render(); });
     return; }
+  if(b.dataset.tauto){ grab(); const e=Tools.edit, st=$("t_auto"); const raw=String(e.url||"").trim();
+    let U; try{ U=new URL(raw); }catch(x){ st.textContent="Link düzgün deyil (https:// ilə başlamalıdır)"; return; }
+    const pi=profileInfo(U); if(pi.user) e.user=pi.user; st.textContent="Axtarılır…"; b.disabled=true;
+    const wk=fetch(WORKER+"/profile?u="+encodeURIComponent(raw)).then(r=>r.json()).catch(()=>null);
+    const av=pi.src?loadImg(pi.src):Promise.resolve(null);
+    Promise.all([wk,av]).then(async([j,img])=>{
+      let name=j&&j.name, avatar=null;
+      if(j&&j.avatar) avatar=await new Promise(r=>resizeData(j.avatar,200,200,r));
+      if(!avatar&&img) avatar=img;
+      if(name&&!e.title) e.title=name; if(!e.title&&pi.user) e.title=pi.user.replace(/^@/,""); if(j&&j.bio&&!e.desc) e.desc=String(j.bio).slice(0,120);
+      if(avatar) e.avatar=avatar;
+      e._auto=(avatar&&name)?"Tapıldı ✓ Yoxlayıb yadda saxlayın":(avatar||name)?"Qismən tapıldı. Qalanını əl ilə doldurun":"Avtomatik tapılmadı. Ad və şəkli əl ilə əlavə edin"; Tools.fresh=true; render();
+    }); return; }
   if(b.dataset.tdel){ if(b.dataset.armed){ Tools.del(b.dataset.tdel).then(()=>Tools.load()).catch(()=>alert("Silinmədi")); } else { b.dataset.armed="1"; b.textContent="Təsdiq üçün yenidən bas"; setTimeout(()=>{ b.dataset.armed=""; b.textContent="Sil"; },3000); } return; }
   if(b.dataset.tsave){
     grab(); const e=Tools.edit, er=$("t_err"), isL=isLinkEdit(), title=String(e.title||"").trim();
@@ -337,6 +366,8 @@ document.addEventListener("click",e=>{
       obj={kind:"link",title,user:String(e.user||"").trim(),desc:String(e.desc||"").trim(),url:raw,t:e.t||Date.now(),order:e.order||0}; if(e.avatar) obj.avatar=e.avatar; }
     else { const vid=ytId(e.vidRaw!=null?e.vidRaw:e.vid); if(!vid){ er.textContent="YouTube linki düzgün deyil"; return; }
       obj={title,desc:String(e.desc||"").trim(),emoji:String(e.emoji||"").trim(),vid,t:e.t||Date.now(),order:e.order||0}; if(e.cover) obj.cover=e.cover; }
+    const hasI=e.i18n&&["ru","en","tr"].some(l=>e.i18n[l]&&(e.i18n[l].title||e.i18n[l].desc));
+    if(hasI){ obj.i18n={}; ["ru","en","tr"].forEach(l=>{ const o=e.i18n[l]||{}; if(o.title||o.desc) obj.i18n[l]={title:String(o.title||"").trim(),desc:String(o.desc||"").trim()}; }); }
     b.disabled=true; er.textContent="";
     Tools.put(e.id,obj).then(()=>{ Tools.edit=null; return Tools.load(); }).catch(()=>{ b.disabled=false; er.textContent="Yadda saxlanmadı. Firebase qaydalarını yenilədiniz?"; });
     return;
