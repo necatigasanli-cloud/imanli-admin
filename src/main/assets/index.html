@@ -128,7 +128,7 @@ const STATUS = {
   done:     {t:"Çatdırıldı",  cls:"b-done"},
   rejected: {t:"Rədd edildi", cls:"b-rej"}
 };
-const TABS = [["new","Yeni"],["accepted","Qəbul"],["prep","Hazırlanır"],["done","Çatdırıldı"],["rejected","Rədd"],["tools","🛠 Alətlər"]];
+const TABS = [["new","Yeni"],["accepted","Qəbul"],["prep","Hazırlanır"],["done","Çatdırıldı"],["rejected","Rədd"],["tools","🛠 Alətlər"],["banners","🎞 Bannerlər"]];
 const NEXT = {new:["accepted","Qəbul et"], accepted:["prep","Hazırlamağa başla"], prep:["done","Çatdırıldı"]};
 
 const esc = s => String(s==null?"":s).replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m]));
@@ -256,6 +256,45 @@ function toolsHtml(){
   return form+(list||(e?"":`<div class="empty"><p>Hələ heç nə yoxdur</p></div>`));
 }
 
+
+/* ===== Bannerlər (video / şəkil, 10 saniyədən bir dəyişir) ===== */
+const Bans={ items:[], msg:"", busy:false,
+  async load(){ try{ const r=await fetch(FB.db+"/banners.json"); if(!r.ok) throw 0; const o=(await r.json())||{}; this.items=Object.keys(o).map(id=>Object.assign({id},o[id])).sort((a,b)=>(a.order||0)-(b.order||0)||(b.t||0)-(a.t||0)); }catch(e){} render(); },
+  upload(file){
+    if(this.busy) return;
+    if(!file) return;
+    const isV=/^video\//.test(file.type), isI=/^image\//.test(file.type);
+    if(!isV&&!isI){ this.msg="Yalnız video və ya şəkil seçin"; return render(); }
+    if(file.size>20*1024*1024){ this.msg="Fayl çox böyükdür (20 MB-dan çox). Daha qısa və ya yüngül video seçin"; return render(); }
+    this.busy=true; this.msg="Yüklənir 0%"; render();
+    const id=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+    Auth.token().then(tok=>new Promise((res,rej)=>{
+      const x=new XMLHttpRequest(); x.open("PUT",WORKER+"/banner/"+id); x.setRequestHeader("Authorization","Bearer "+tok); x.setRequestHeader("Content-Type",file.type||"application/octet-stream");
+      x.upload.onprogress=e=>{ if(e.lengthComputable){ this.msg="Yüklənir "+Math.round(e.loaded*100/e.total)+"%"; render(); } };
+      x.onload=()=>x.status>=200&&x.status<300?res(tok):rej(new Error("HTTP "+x.status)); x.onerror=()=>rej(new Error("şəbəkə")); x.send(file);
+    })).then(async tok=>{
+      const minO=this.items.reduce((m,b)=>Math.min(m,b.order||0),0);
+      const r=await fetch(FB.db+"/banners/"+id+".json?auth="+encodeURIComponent(tok),{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:WORKER+"/banner/"+id,type:isV?"video":"image",name:String(file.name||"").slice(0,80),t:Date.now(),order:minO-1,size:file.size})});
+      if(!r.ok) throw new Error("Firebase "+r.status);
+      this.msg="Əlavə olundu ✓"; this.busy=false; await this.load();
+    }).catch(e=>{ this.busy=false; this.msg="Yüklənmədi: "+(e&&e.message||"xəta")+". Cloudflare Worker yenilənibmi?"; render(); });
+  },
+  async remove(id){ const tok=await Auth.token(); try{ await fetch(WORKER+"/banner/"+encodeURIComponent(id),{method:"DELETE",headers:{Authorization:"Bearer "+tok}}); }catch(e){}
+    const r=await fetch(FB.db+"/banners/"+encodeURIComponent(id)+".json?auth="+encodeURIComponent(tok),{method:"DELETE"}); if(!r.ok) throw new Error(r.status); },
+  async top(id){ const tok=await Auth.token(); const minO=this.items.reduce((m,b)=>Math.min(m,b.order||0),0);
+    const r=await fetch(FB.db+"/banners/"+encodeURIComponent(id)+"/order.json?auth="+encodeURIComponent(tok),{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(minO-1)}); if(!r.ok) throw new Error(r.status); }
+};
+function bannersHtml(){
+  const head=`<div class="card"><div class="row">Bannerlər İMANLI BİBLİYA-da <b>İman Media</b> yazısı ilə növbələşərək 10 saniyədən bir dəyişir. Videolar qısa (10-20 saniyə) və yüngül olsun, ideal 5 MB-dan az. Maksimum 20 MB.</div>
+   <button class="btn gold" style="width:100%;margin-top:12px" data-bpick="1" ${Bans.busy?"disabled":""}>+ Banner əlavə et (video / şəkil)</button>
+   ${Bans.msg?`<div class="row" style="margin-top:10px"><b>${esc(Bans.msg)}</b></div>`:""}</div>`;
+  const list=Bans.items.map(x=>`<div class="card"><div style="display:flex;gap:12px;align-items:center">
+   ${x.type==="video"?`<video src="${esc(x.url)}#t=0.1" muted playsinline preload="metadata" style="width:110px;height:62px;border-radius:10px;object-fit:cover;background:#000;flex:none"></video>`:`<img src="${esc(x.url)}" style="width:110px;height:62px;border-radius:10px;object-fit:cover;flex:none">`}
+   <div style="min-width:0"><div class="nm">${x.type==="video"?"🎞 Video":"🖼 Şəkil"}</div><div class="row" style="margin-top:4px;word-break:break-all">${esc(x.name||"")} ${x.size?"· "+(x.size/1048576).toFixed(1)+" MB":""}</div></div></div>
+   <div class="acts"><button class="btn ghost" data-btop="${esc(x.id)}">Birinci et</button><button class="btn red" data-bdel="${esc(x.id)}">Sil</button></div></div>`).join("");
+  return head+(list||`<div class="empty"><p>Hələ banner yoxdur</p></div>`);
+}
+
 /* ===== İnterfeys ===== */
 let tab="new", freshId=null;
 const HOW={meet:"Görüşdə",post:"Poçtla",any:"Fərq etmir"};
@@ -263,10 +302,11 @@ const BELL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-wi
 
 function render(){
   if(tab==="tools"){ const a=document.activeElement; if(a&&a.closest&&a.closest("#list")&&/INPUT|TEXTAREA/.test(a.tagName)) return; if(Tools.edit&&$("t_title")&&!Tools.fresh) grab(); Tools.fresh=false; }
-  const counts={}; TABS.forEach(([k])=>counts[k]=k==="tools"?Tools.items.length:Data.items.filter(x=>x.status===k).length);
+  const counts={}; TABS.forEach(([k])=>counts[k]=k==="tools"?Tools.items.length:k==="banners"?Bans.items.length:Data.items.filter(x=>x.status===k).length);
   $("tabs").innerHTML=TABS.map(([k,t])=>`<button class="tab" data-tab="${k}" aria-pressed="${tab===k}">${t}<i>${counts[k]}</i></button>`).join("");
   const list=Data.items.filter(x=>x.status===tab).sort((a,b)=>b.t-a.t);
   if(tab==="tools"){ $("list").innerHTML=toolsHtml(); }
+  else if(tab==="banners"){ $("list").innerHTML=bannersHtml(); }
   else $("list").innerHTML=list.length?list.map(card).join(""):`<div class="empty">${BELL}<p>Bu bölmədə müraciət yoxdur</p></div>`;
   const tot=Data.items.length, nw=counts.new, dn=counts.done;
   $("stats").innerHTML=`<div class="stat"><b>${nw}</b><span>YENİ</span></div><div class="stat"><b>${counts.accepted+counts.prep}</b><span>İŞDƏ</span></div><div class="stat"><b>${dn}</b><span>ÇATDIRILIB</span></div>`;
@@ -332,6 +372,9 @@ Data.onChange(fresh=>{
 });
 document.addEventListener("click",e=>{
   const b=e.target.closest("button"); if(!b) return;
+  if(b.dataset.bpick){ const inp=document.createElement("input"); inp.type="file"; inp.accept="video/*,image/*"; inp.onchange=()=>Bans.upload(inp.files&&inp.files[0]); inp.click(); return; }
+  if(b.dataset.btop){ Bans.top(b.dataset.btop).then(()=>Bans.load()).catch(()=>alert("Alınmadı")); return; }
+  if(b.dataset.bdel){ if(b.dataset.armed){ Bans.remove(b.dataset.bdel).then(()=>Bans.load()).catch(()=>alert("Silinmədi")); } else { b.dataset.armed="1"; b.textContent="Təsdiq üçün yenidən bas"; setTimeout(()=>{ b.dataset.armed=""; b.textContent="Sil"; },3000); } return; }
   if(b.dataset.tnew){ Tools.edit={}; return render(); }
   if(b.dataset.tnewl){ Tools.edit={kind:"link"}; return render(); }
   if(b.dataset.tcancel){ Tools.edit=null; return render(); }
@@ -373,7 +416,7 @@ document.addEventListener("click",e=>{
     return;
   }
   if(b.dataset.copy){ const it=Data.items.find(x=>x.id===b.dataset.copy); if(it){ copyText(infoText(it)).then(ok=>{ const o=b.textContent; b.textContent=ok?"Kopyalandı ✓":"Alınmadı"; setTimeout(()=>b.textContent=o,1600); }); } return; }
-  if(b.dataset.tab){ tab=b.dataset.tab; if(tab==="tools") Tools.load(); render(); }
+  if(b.dataset.tab){ tab=b.dataset.tab; if(tab==="tools") Tools.load(); if(tab==="banners") Bans.load(); render(); }
   else if(b.dataset.set){ const [id,s]=b.dataset.set.split(":"); Data.setStatus(id,s); }
   else if(b.dataset.rej){ if(b.dataset.armed){ Data.setStatus(b.dataset.rej,"rejected"); } else { b.dataset.armed="1"; b.textContent="Təsdiq üçün yenidən bas"; setTimeout(()=>{ b.dataset.armed=""; b.textContent="Rədd et"; },3000); } }
 });
