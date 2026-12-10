@@ -193,7 +193,7 @@ function setNet(on){ $("dot").className="dot"+(on?" on":""); $("mode").textConte
 /* ===== Alətlər ===== */
 const Tools={
   items:[], edit:null, fresh:false, busy:false,
-  async load(){ try{ const r=await fetch(FB.db+"/tools.json"); if(!r.ok) throw 0; const o=(await r.json())||{}; this.logo=!(o._cfg&&o._cfg.logo===false); delete o._cfg; this.items=Object.keys(o).map(id=>Object.assign({id},o[id])).filter(x=>x.url).sort((a,b)=>(a.order||0)-(b.order||0)||(b.t||0)-(a.t||0)); }catch(e){} render(); },
+  async load(){ try{ const r=await fetch(FB.db+"/tools.json"); if(!r.ok) throw 0; const o=(await r.json())||{}; this.items=Object.keys(o).map(id=>Object.assign({id},o[id])).sort((a,b)=>(a.order||0)-(b.order||0)||(b.t||0)-(a.t||0)); }catch(e){} render(); },
   async put(id,obj){ const t=await Auth.token(); const url=FB.db+"/tools"+(id?"/"+encodeURIComponent(id):"")+".json?auth="+encodeURIComponent(t);
     const r=await fetch(url,{method:id?"PUT":"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(obj)}); if(!r.ok) throw new Error(r.status); },
   async del(id){ const t=await Auth.token(); const r=await fetch(FB.db+"/tools/"+encodeURIComponent(id)+".json?auth="+encodeURIComponent(t),{method:"DELETE"}); if(!r.ok) throw new Error(r.status); }
@@ -259,7 +259,7 @@ function toolsHtml(){
 
 /* ===== Bannerlər (video / şəkil, 10 saniyədən bir dəyişir) ===== */
 const Bans={ items:[], msg:"", busy:false, logo:true,
-  async load(){ try{ const r=await fetch(FB.db+"/banners.json"); if(!r.ok) throw 0; const o=(await r.json())||{}; this.items=Object.keys(o).map(id=>Object.assign({id},o[id])).sort((a,b)=>(a.order||0)-(b.order||0)||(b.t||0)-(a.t||0)); }catch(e){} render(); },
+  async load(){ try{ const r=await fetch(FB.db+"/banners.json"); if(!r.ok) throw 0; const o=(await r.json())||{}; this.logo=!(o._cfg&&o._cfg.logo===false); delete o._cfg; this.items=Object.keys(o).map(id=>Object.assign({id},o[id])).filter(x=>x.url).sort((a,b)=>(a.order||0)-(b.order||0)||(b.t||0)-(a.t||0)); }catch(e){} render(); },
   upload(file){
     if(this.busy) return;
     if(!file) return;
