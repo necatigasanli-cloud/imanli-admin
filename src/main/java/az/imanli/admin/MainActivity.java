@@ -29,6 +29,7 @@ public class MainActivity extends Activity {
         setContentView(web);
 
         WebSettings s = web.getSettings();
+        s.setMediaPlaybackRequiresUserGesture(false);
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
 
